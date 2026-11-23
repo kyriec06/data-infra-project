@@ -1,13 +1,13 @@
 # Labs 3 + 4 · Pipeline submission
 
-**Name:**
+**Name:** Bin Cheng
 **Due:** Sunday, November 22 at 11:59 PM
 
 ## Links
 
-**A successful run of your pipeline** (Actions tab → the green run → copy the address):
+**A successful run of your pipeline** (Actions tab → the green run → copy the address):https://github.com/kyriec06/data-infra-project/actions/runs/45055348036
 
-**A deliberately failed run** (Run workflow with "Break the data on purpose" ticked → the red run → copy the address):
+**A deliberately failed run** (Run workflow with "Break the data on purpose" ticked → the red run → copy the address): https://github.com/kyriec06/data-infra-project/actions/runs/44211664423
 
 **Your table on MotherDuck:** `course.main.____________`
 
