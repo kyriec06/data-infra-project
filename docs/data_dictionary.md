@@ -1,117 +1,92 @@
-# Data dictionary
+# Data dictionary · EXAMPLE (NYC 311 heat complaints, class demo)
 
-This document describes the four tables I created using World Bank electricity access data from 2015 to 2023. The tables show electricity access by country, changes over time, and differences between regions.
+<!-- A filled-in version of data_dictionary.md. Example values are illustrative. -->
 
-## 1. Electricity Access
+## Part 1 · About the project
 
-**Table name on MotherDuck:** `course.main.electricity_access`
+**Project:** Heat and hot water complaints made to NYC 311 in the last 7 days, by borough and ZIP code.
 
-**One row is:** One country in one year.
+**Source:** NYC Open Data, 311 Service Requests (dataset erm2-nwe9), https://data.cityofnewyork.us/resource/erm2-nwe9.json
 
-**Source:** World Bank, Access to electricity (% of population).
+**Refreshed:** Daily at about 6 AM New York time by GitHub Actions. Each run replaces every table with the last 7 days of complaints, so older days drop off.
 
-https://data.worldbank.org/indicator/EG.ELC.ACCS.ZS
-
-**Refreshed:** The GitHub Actions pipeline runs daily and retrieves the full dataset for 2015–2023.
-
-**Removed on purpose:** The pipeline removed 441 regional and income-group aggregate records from the original 2,394 API records, leaving 1,953 country-level observations. I wanted to compare individual countries without mixing them with regional totals.
-
-### Columns
-
-| Column | Type | What it means | Units or allowed values | Example |
-|---|---|---|---|---|
-| country_code | VARCHAR | Three-letter country identifier | ISO3-style code | AFG |
-| country | VARCHAR | Country name | Text | Afghanistan |
-| region | VARCHAR | Geographic region | Text | South Asia |
-| income_level | VARCHAR | World Bank income classification | Text | Low income |
-| year | BIGINT | Observation year | 2015–2023 | 2023 |
-| access_pct | DOUBLE | Population with access to electricity | Percentage, 0–100 | 85.3 |
-
-## 2. Electricity Change
-
-**Table name on MotherDuck:** `course.main.electricity_change`
-
-**One row is:** One country, showing how its electricity access changed between its earliest and latest available observations in the selected period.
-
-**Source:** Calculated from `course.main.electricity_access`.
-
-**Refreshed:** Rebuilt whenever the daily pipeline runs.
-
-**Removed on purpose:** Countries without any available electricity access measurements are excluded from this table.
-
-### Columns
-
-| Column | Type | What it means | Units or allowed values | Example |
-|---|---|---|---|---|
-| country | VARCHAR | Country name | Text | Rwanda |
-| region | VARCHAR | Geographic region | Text | Sub-Saharan Africa |
-| pct_first | DOUBLE | Electricity access in the earliest available year | Percentage | 22.8 |
-| pct_latest | DOUBLE | Electricity access in the latest available year | Percentage | 63.9 |
-| change | DOUBLE | Difference between latest and earliest access | Percentage points | 41.1 |
-
-This table contains 215 countries with available measurements.
-
-## 3. Electricity by Region
-
-**Table name on MotherDuck:** `course.main.electricity_by_region`
-
-**One row is:** One region in one year.
-
-**Source:** Calculated from `course.main.electricity_access`.
-
-**Refreshed:** Rebuilt whenever the daily pipeline runs.
-
-**Removed on purpose:** Records with missing electricity access values are excluded from the average. Regional and income-group aggregates were already removed from the source table.
-
-### Columns
-
-| Column | Type | What it means | Units or allowed values | Example |
-|---|---|---|---|---|
-| region | VARCHAR | Geographic region | Text | Sub-Saharan Africa |
-| year | BIGINT | Observation year | 2015–2023 | 2023 |
-| avg_access_pct | DOUBLE | Average electricity access across countries with data in that region | Percentage | 56.1 |
-| countries | BIGINT | Number of countries included in the regional average | Count | 48 |
-
-This table contains 63 region-year records.
-
-The average gives each country equal weight, regardless of population size.
-
-## 4. Electricity Fastest Improving
-
-**Table name on MotherDuck:** `course.main.electricity_fastest_improving`
-
-**One row is:** One country ranked among the 20 largest increases in electricity access.
-
-**Source:** Calculated from `course.main.electricity_change`.
-
-**Refreshed:** Rebuilt whenever the daily pipeline runs.
-
-**Removed on purpose:** Only the 20 countries with the largest positive changes are retained. Other countries remain available in the `electricity_change` table.
-
-### Columns
-
-| Column | Type | What it means | Units or allowed values | Example |
-|---|---|---|---|---|
-| country | VARCHAR | Country name | Text | Rwanda |
-| region | VARCHAR | Geographic region | Text | Sub-Saharan Africa |
-| pct_first | DOUBLE | Earliest available electricity access percentage | Percentage | 22.8 |
-| pct_latest | DOUBLE | Latest available electricity access percentage | Percentage | 63.9 |
-| change | DOUBLE | Increase or decrease in electricity access | Percentage points | 41.1 |
-
-This table contains 20 countries.
+**Removed on purpose:** Complaints with borough "UNSPECIFIED", because they can't be placed in a borough. Only complaint type "HEAT/HOT WATER" is kept.
 
 ---
 
-## What this data can't tell you
+## Part 2 · The tables
 
-First, electricity access does not tell us whether electricity is reliable or affordable. A country can have a high access rate but still experience frequent outages.
+### Table 1: `course.main.heat_complaints`
 
-Second, the data only covers 2015 to 2023. It cannot tell us what happened after that period, and some countries have missing measurements.
+**What it is:** The clean table
 
-Third, the regional averages give every country equal weight. They are useful for comparing countries within regions, but they do not represent the actual percentage of the region's total population with electricity access.
+**One row is:** one complaint
 
-## Example questions it can answer
+**Built from:** raw
 
-1. Which countries had the largest improvements in electricity access between 2015 and 2023?
-2. How did average electricity access compare across regions in 2023?
-3. Which regions experienced the largest increases in average electricity access between 2015 and 2023?
+| Column | Type | What it means | Units or allowed values | Example |
+|---|---|---|---|---|
+| unique_key | text | The city's ID for the complaint | unique; never repeated | 63012345 |
+| created_date | timestamp | When the complaint was made | New York time | 2026-11-15 21:42:00 |
+| created_day | date | The day the complaint was made | date only | 2026-11-15 |
+| borough | text | Borough of the building | BRONX, BROOKLYN, MANHATTAN, QUEENS, STATEN ISLAND | BRONX |
+| incident_zip | text | ZIP code of the building | 5 digits; can be empty | 10467 |
+
+### Table 2: `course.main.heat_by_borough_day`
+
+**What it is:** A trend
+
+**One row is:** one borough on one day
+
+**Built from:** heat_complaints
+
+| Column | Type | What it means | Units or allowed values | Example |
+|---|---|---|---|---|
+| borough | text | Borough | the five boroughs | BROOKLYN |
+| created_day | date | Day | last 7 days | 2026-11-15 |
+| complaints | integer | Heat complaints in that borough that day | count | 412 |
+
+### Table 3: `course.main.heat_borough_summary`
+
+**What it is:** Key metrics
+
+**One row is:** one borough, over the last 7 days
+
+**Built from:** heat_complaints
+
+| Column | Type | What it means | Units or allowed values | Example |
+|---|---|---|---|---|
+| borough | text | Borough | the five boroughs | BRONX |
+| total_complaints | integer | All heat complaints in the 7 days | count | 3,420 |
+| avg_per_day | number | Average complaints per day | count per day, 1 decimal | 488.6 |
+| pct_of_city | number | This borough's share of all complaints in the city | percent, 0–100; the five add to 100 | 31.4 |
+| zip_codes_affected | integer | ZIP codes with at least one complaint | count | 25 |
+
+### Table 4: `course.main.heat_top_zips`
+
+**What it is:** A ranking
+
+**One row is:** one ZIP code (top 20 only)
+
+**Built from:** heat_complaints
+
+| Column | Type | What it means | Units or allowed values | Example |
+|---|---|---|---|---|
+| incident_zip | text | ZIP code | 5 digits | 10467 |
+| borough | text | Borough the ZIP is in | the five boroughs | BRONX |
+| complaints | integer | Heat complaints in that ZIP in the 7 days | count | 298 |
+
+---
+
+## Part 3 · What this data can't tell you
+
+1. Only the last 7 days. It can't show last winter or compare years.
+2. A complaint is a call, not a confirmed problem. Several tenants in one building can complain about the same outage.
+3. Counts aren't adjusted for population or number of buildings, so bigger boroughs will naturally have more.
+
+## Part 4 · Example questions it can answer
+
+1. Which borough had the most heat complaints this week? (heat_borough_summary)
+2. What share of complaints came from the Bronx? (heat_borough_summary)
+3. Which five ZIP codes were hardest hit? (heat_top_zips)
+4. Were complaints rising or falling over the week in Brooklyn? (heat_by_borough_day)
