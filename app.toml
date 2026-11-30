@@ -34,6 +34,18 @@ max_rows = 200
 # Optional: extra instructions for the AI, in plain English.
 # Use this to fix answers that came out wrong in your evaluation.
 # Example: "Borough names are stored in capitals, like 'BRONX'."
+
 extra_instructions = """
-Borough names are stored in capital letters, like 'BRONX' and 'STATEN ISLAND'.
+When a question explicitly asks for changes between two specific years, use the electricity_access table and filter the year column directly.
+
+Only include countries with non-null electricity access observations in both requested years.
+
+Do not use electricity_change or electricity_fastest_improving for exact-year comparisons because pct_first and pct_latest represent the earliest and latest available observations, not necessarily the requested years.
+
+Check the stored region values before applying geographic filters.
+
+Express differences in electricity access as percentage points, not percentage growth.
+
+When reporting regional averages, clarify that they are country-weighted rather than population-weighted.
 """
+
