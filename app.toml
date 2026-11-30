@@ -10,16 +10,16 @@
 # =============================================================================
 
 # What people see at the top of your app
-title       = "NYC heat complaints, this week"
-description = "Ask about heat and hot water complaints made to NYC 311 in the last 7 days."
+title = "Global Electricity Access: 2015–2023"
+description = "Explore global electricity access trends, regional disparities, and country-level improvements using World Bank data from 2015 to 2023."
 
 # Three to five questions your app answers well. They show up as buttons.
 # Tip: start with the findings from docs/findings.md.
 examples = [
-  "Which borough had the most heat complaints this week?",
-  "What share of complaints came from the Bronx?",
-  "Which five ZIP codes were hardest hit?",
-  "How many complaints came in each day, citywide?",
+  "Which countries had the largest improvements in electricity access?",
+  "How did average electricity access compare across regions in 2023?",
+  "Which regions experienced the greatest improvement between 2015 and 2023?",
+  "How did electricity access in Sub-Saharan Africa change over time?",
 ]
 
 # The AI model. Free-tier Gemini models as of November 2026 (Google changes limits often):

@@ -1,90 +1,155 @@
 # =============================================================================
-#  Example settings for a World Bank indicator.
-#  To use it: copy this file over project.toml
-#     cp examples/project_worldbank.toml project.toml
-#  then change the indicator code. Find codes at data.worldbank.org: open an
-#  indicator page; the code is in its address (e.g. SP.URB.TOTL.IN.ZS).
+#  project.toml · YOUR PROJECT SETTINGS
+#  This is the only file you edit. pipeline.py reads it and does the rest.
 #
-#  The World Bank API is slow (a run can take 3 to 5 minutes). That's normal.
-#  The pipeline removes regions and income groups, so you get countries only.
-#  Your raw table has: country_code, country, year, value, region, income_level
+#  Rules of the format:
+#   - Text goes in "double quotes". Lists go in [square brackets].
+#   - Lines starting with # are notes for people; the computer ignores them.
+#   - SQL that spans several lines goes between triple quotes: """ ... """
+#
+#  This example: NYC 311 heat and hot water complaints from the last 7 days.
+#  To see any API's columns before filling this in, run:  python pipeline.py --preview
 # =============================================================================
 
 [project]
-name = "electricity_access"
+name = "heat_complaints"        # a short name: lowercase, no spaces
 
+
+# -----------------------------------------------------------------------------
+# 1. SOURCE: where the data comes from
+# -----------------------------------------------------------------------------
 [source]
-type = "worldbank"
-indicator = "EG.ELC.ACCS.ZS"
-years = "2015:2023"
+type = "socrata"                # "socrata" for NYC Open Data and most city portals,
+                                # "worldbank" for the World Bank (see examples/)
 
+# The API address: on the dataset's page, click Export (or API) and copy the
+# "API Endpoint" ending in .json
+url = "https://data.cityofnewyork.us/resource/erm2-nwe9.json"
+
+# The columns to keep (use the names that --preview shows you)
+columns = ["unique_key", "created_date", "complaint_type", "borough", "incident_zip"]
+
+# Optional: only some rows. Leave as "" to take everything.
+filter = "complaint_type = 'HEAT/HOT WATER'"
+
+# Optional: only recent rows. Remove these two lines to take all dates.
+date_column = "created_date"
+days_back = 7
+
+max_rows = 20000                # a safety limit on how many rows to fetch
+
+
+# -----------------------------------------------------------------------------
+# 2. CHECKS: the rules that define "ready" (at least five)
+#    The data arrives in a table called raw.
+#    Each check is SQL that COUNTS PROBLEM ROWS. 0 problems = PASS.
+#    If any check fails, the run stops and nothing is published.
+# -----------------------------------------------------------------------------
 [[checks]]
 name = "enough rows arrived"
-why  = "about 200 countries x 9 years; far fewer means pages went missing"
-sql  = "SELECT CASE WHEN count(*) >= 1000 THEN 0 ELSE 1 END FROM raw"
+why  = "a near-empty download means something went wrong at the source"
+sql  = "SELECT CASE WHEN count(*) >= 100 THEN 0 ELSE 1 END FROM raw"
 
 [[checks]]
-name = "one row per country per year"
-why  = "a repeated country-year would double count"
-sql  = "SELECT count(*) - count(DISTINCT (country_code, year)) FROM raw"
+name = "unique_key is never missing or repeated"
+why  = "each complaint must be counted exactly once"
+sql  = "SELECT count(*) - count(DISTINCT unique_key) FROM raw"
 
 [[checks]]
-name = "electricity access between 0 and 100"
-why = "electricity access is a percentage and must be between 0 and 100"
-sql = "SELECT count(*) FROM raw WHERE value NOT BETWEEN 0 AND 100"
+name = "borough is one of the five (or UNSPECIFIED)"
+why  = "a misspelled borough would split one borough's totals in two"
+sql  = """
+SELECT count(*) FROM raw
+WHERE borough NOT IN ('BRONX', 'BROOKLYN', 'MANHATTAN', 'QUEENS', 'STATEN ISLAND', 'UNSPECIFIED')
+"""
 
 [[checks]]
-name = "under 25% of values missing"
-why  = "too many blanks and comparisons stop being fair"
-sql  = "SELECT CASE WHEN avg((value IS NULL)::INT) < 0.25 THEN 0 ELSE 1 END FROM raw"
+name = "no complaints dated in the future"
+why  = "a future date means a data entry error"
+sql  = "SELECT count(*) FROM raw WHERE created_date > now()::TIMESTAMP + INTERVAL 1 DAY"
 
 [[checks]]
-name = "has data from 2022 or later"
-why  = "the app should describe the recent picture"
-sql  = "SELECT CASE WHEN max(year) FILTER (WHERE value IS NOT NULL) >= 2022 THEN 0 ELSE 1 END FROM raw"
+name = "fresh: newest complaint is under 3 days old"
+why  = "if the city stops updating, we should notice, not publish stale data"
+sql  = "SELECT CASE WHEN max(created_date) >= now()::TIMESTAMP - INTERVAL 3 DAY THEN 0 ELSE 1 END FROM raw"
 
-# Table 1: Clean electricity access data
+
+# -----------------------------------------------------------------------------
+# 3. TABLES: what to build and publish to MotherDuck (at least three)
+#    Each is a SELECT on raw, or on a table listed above it.
+#    Start with one clean table, then build analysis tables from it:
+#    a trend over time, a summary of key metrics, and a ranking.
+#    Next week's AI app answers questions from these tables.
+# -----------------------------------------------------------------------------
+
+# (a) The clean table: one row per complaint
 [[tables]]
-name = "electricity_access"
-sql = """
-SELECT country_code, country, region, income_level,
-       year, value AS access_pct
+name = "heat_complaints"
+sql  = """
+SELECT unique_key, created_date, created_date::DATE AS created_day, borough, incident_zip
 FROM raw
+WHERE borough <> 'UNSPECIFIED'      -- can't be placed in a borough: dropped on purpose
 """
 
-# Table 2: Change in electricity access over time
+# (b) A trend: complaints per borough per day
 [[tables]]
-name = "electricity_change"
-sql = """
-SELECT country, region,
-       arg_min(access_pct, year) AS pct_first,
-       arg_max(access_pct, year) AS pct_latest,
-       round(arg_max(access_pct, year) -
-             arg_min(access_pct, year), 1) AS change
-FROM electricity_access
-WHERE access_pct IS NOT NULL
-GROUP BY country, region
+name = "heat_by_borough_day"
+sql  = """
+SELECT borough, created_day, count(*) AS complaints
+FROM heat_complaints
+GROUP BY borough, created_day
 """
 
-# Table 3: Average electricity access by region and year
+# (c) Key metrics: one row per borough
 [[tables]]
-name = "electricity_by_region"
-sql = """
-SELECT region, year,
-       round(avg(access_pct), 1) AS avg_access_pct,
-       count(*) AS countries
-FROM electricity_access
-WHERE access_pct IS NOT NULL
-GROUP BY region, year
+name = "heat_borough_summary"
+sql  = """
+SELECT borough,
+       count(*)                                             AS total_complaints,
+       round(count(*) / count(DISTINCT created_day), 1)     AS avg_per_day,
+       round(100.0 * count(*) / sum(count(*)) OVER (), 1)   AS pct_of_city,
+       count(DISTINCT incident_zip)                         AS zip_codes_affected
+FROM heat_complaints
+GROUP BY borough
+ORDER BY total_complaints DESC
 """
 
-# Table 4: Countries with the largest improvement
+# (d) A ranking: the 20 ZIP codes with the most complaints
 [[tables]]
-name = "electricity_fastest_improving"
-sql = """
-SELECT country, region, pct_first, pct_latest, change
-FROM electricity_change
-ORDER BY change DESC
+name = "heat_top_zips"
+sql  = """
+SELECT incident_zip, borough, count(*) AS complaints
+FROM heat_complaints
+WHERE incident_zip IS NOT NULL
+GROUP BY incident_zip, borough
+ORDER BY complaints DESC
 LIMIT 20
+"""
+
+
+# -----------------------------------------------------------------------------
+# 4. REPORT (optional): questions the pipeline answers at the end of each run
+#    Each is a plain-English question and the SQL that answers it, using the
+#    tables above. The answers print in the run log. Try your findings here!
+# -----------------------------------------------------------------------------
+[[report]]
+question = "Which borough has the most heat complaints?"
+sql = """
+SELECT borough, total_complaints, avg_per_day, pct_of_city
+FROM heat_borough_summary
+ORDER BY total_complaints DESC
+"""
+
+[[report]]
+question = "Which five ZIP codes are hardest hit?"
+sql = "SELECT incident_zip, borough, complaints FROM heat_top_zips ORDER BY complaints DESC LIMIT 5"
+
+[[report]]
+question = "How many complaints came in each day, citywide?"
+sql = """
+SELECT created_day, sum(complaints)::INT AS complaints
+FROM heat_by_borough_day
+GROUP BY created_day
+ORDER BY created_day
 """
 

@@ -7,11 +7,11 @@ so you can tell whether the app got it right.
 Open "How this answer was made" every time: read the SQL and the rows, not just the sentence.
 -->
 
-**App URL:** https://____________.streamlit.app
+**App URL:** https://test1239.streamlit.app/
 
 **Tables the app uses:** (from project.toml)
 
-## The five questions
+## The five questionscp project.toml project_electricity_backup.toml
 
 | # | Kind | Question you asked | What the app said | SQL right? (yes / partly / no) | Verdict (good / weak / wrong) | Why |
 |---|---|---|---|---|---|---|
