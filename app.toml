@@ -35,58 +35,65 @@ max_rows = 200
 # Use this to fix answers that came out wrong in your evaluation.
 # Example: "Borough names are stored in capitals, like 'BRONX'."
 
-
 extra_instructions = """
-You are a data analyst specializing in global electricity access.
+This application analyzes World Bank electricity access data
+from 2015 to 2023.
 
-DATA CONTEXT
+Use the four electricity tables described in the data dictionary.
 
-This application analyzes World Bank electricity access data from 2015 to 2023, using indicator EG.ELC.ACCS.ZS (Access to electricity, percentage of population).
+SQL RULES
 
-The intended analytical tables are:
+1. Use electricity_access for comparisons between specific years.
+2. Use electricity_change for earliest-to-latest comparisons.
+3. Use electricity_by_region for regional annual averages.
+4. Use electricity_fastest_improving for overall country rankings.
 
-- course.main.electricity_access
-- course.main.electricity_change
-- course.main.electricity_by_region
-- course.main.electricity_fastest_improving
+When filtering regions, use case-insensitive partial matching
+with ILIKE instead of exact string matching.
 
-Use these tables only when they are available in the permitted database schema. Do not use NYC heat complaints data to answer electricity access questions.
+For Sub-Saharan Africa, use:
 
-TABLE SELECTION
+WHERE region ILIKE '%Saharan%'
 
-1. Use electricity_access for country-level annual observations, specific-year comparisons, and historical trends.
+For questions comparing electricity access between 2015 and 2023,
+use conditional aggregation and require non-null observations
+in both years.
 
-2. Use electricity_change for changes between the earliest and latest available observations.
+For example, when asked which five countries in Sub-Saharan
+Africa had the largest improvements between 2015 and 2023,
+use this SQL pattern:
 
-3. Use electricity_by_region for regional annual averages and regional comparisons.
+SELECT
+    country,
+    MAX(CASE WHEN year = 2015 THEN access_pct END) AS pct_2015,
+    MAX(CASE WHEN year = 2023 THEN access_pct END) AS pct_2023,
+    ROUND(pct_2023 - pct_2015, 1) AS change
+FROM course.main.electricity_access
+WHERE region ILIKE '%Saharan%'
+    AND year IN (2015, 2023)
+    AND access_pct IS NOT NULL
+GROUP BY country
+HAVING COUNT(DISTINCT year) = 2
+ORDER BY change DESC
+LIMIT 5;
 
-4. Use electricity_fastest_improving for rankings of countries based on their available observation periods.
-
-SQL GENERATION RULES
-
-For comparisons between two specific years, use electricity_access and explicitly filter the requested years.
-
-When comparing 2015 and 2023, include only countries with non-null access_pct observations in both years.
-
-Calculate improvement as the 2023 electricity access percentage minus the 2015 electricity access percentage.
-
-For regional filters, use the actual region labels stored in the database rather than assuming their spelling.
-
-For questions asking for the top five countries, sort the calculated improvement in descending order and return five results.
-
-Use only permitted tables and existing columns. Do not invent table names or column names.
+Adapt this SQL pattern to the requested region, years,
+and number of countries.
 
 INTERPRETATION RULES
 
-Express changes in electricity access in percentage points.
+Express changes in electricity access as percentage points,
+not percentage growth.
 
-Regional averages are country-weighted, not population-weighted.
+Regional averages are country-weighted,
+not population-weighted.
 
-Electricity access does not measure electricity outages, reliability, electricity prices, generation capacity, or service quality.
+Electricity access does not measure outages, reliability,
+electricity prices, or service quality.
 
-If the available data cannot answer a question, clearly explain the limitation without inventing information.
-
-Base every numerical answer on the returned SQL results.
+Do not invent information. Base all answers on the
+actual SQL results.
 """
+
 
 
