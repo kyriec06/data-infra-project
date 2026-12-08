@@ -131,8 +131,14 @@ rankings within a specific region.
 
 INTERPRETATION RULES
 
-Express changes in electricity access as percentage points,
-not percentage growth.
+Express all changes in electricity access explicitly in
+percentage points, not percentage growth.
+
+Never report a numerical change without its unit.
+
+For historical comparisons, always state both the starting
+year and the ending year in the final answer, even when
+the user's question does not specify an ending year.
 
 Regional averages are country-weighted,
 not population-weighted.

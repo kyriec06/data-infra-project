@@ -264,8 +264,25 @@ if not any(found.values()):
              "Run workflow) and reload this page.")
     st.stop()
 
+# Display the latest available electricity access reporting year.
+try:
+    latest = run("""
+        SELECT MAX(year) AS latest_year
+        FROM course.main.electricity_access
+        WHERE access_pct IS NOT NULL
+          AND region ILIKE '%Saharan%'
+    """)
+    latest_year = latest.iloc[0]["latest_year"]
+
+    if latest_year is not None and latest_year == latest_year:
+        st.caption(f"Latest available reporting year: {int(latest_year)}")
+    else:
+        st.caption("Latest available reporting year: unavailable")
+except Exception:
+    st.caption("Latest available reporting year: unavailable")
+
 refreshed = last_refresh()
-st.caption(f"Data refreshed {refreshed} by a daily pipeline." if refreshed else
+st.caption(f"Data refreshed {refreshed} by a weekly pipeline." if refreshed else
            "Refresh time unknown: has your pipeline published yet?")
 
 with st.sidebar:
