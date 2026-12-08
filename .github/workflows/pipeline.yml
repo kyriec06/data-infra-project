@@ -2,8 +2,8 @@
 name: Daily pipeline
 
 on:
-  schedule:
-    - cron: "17 11 * * *"        # every day at 11:17 UTC (about 6 AM in New York)
+schedule:
+  - cron: "17 11 * * 1" # every Monday at 11:17 UTC
   workflow_dispatch:              # adds a "Run workflow" button
     inputs:
       break_it:

@@ -10,18 +10,18 @@
 # =============================================================================
 
 # What people see at the top of your app
-title = "Global Electricity Access: 2015–2023"
-description = "Explore global electricity access trends, regional disparities, and country-level improvements using World Bank data from 2015 to 2023."
+title = "Electricity Access in Sub-Saharan Africa"
+description = "Explore electricity access trends, regional disparities, and country-level improvements using World Bank data from 2015 to the latest available year. The data pipeline runs weekly."
 
 # Three to five questions your app answers well. They show up as buttons.
 # Tip: start with the findings from docs/findings.md.
 examples = [
-  "Which countries had the largest improvements in electricity access?",
-  "How did average electricity access compare across regions in 2023?",
-  "Which regions experienced the greatest improvement between 2015 and 2023?",
+  "What is the latest available reporting year for electricity access data in Sub-Saharan Africa?",
+  "Which five countries in Sub-Saharan Africa had the largest improvements since 2015?",
+  "How did average electricity access compare across regions in the latest available year?",
+  "Which regions experienced the greatest improvement since 2015?",
   "How did electricity access in Sub-Saharan Africa change over time?",
 ]
-
 # The AI model. Free-tier Gemini models as of November 2026 (Google changes limits often):
 #   "gemini-3.5-flash-lite"  roughly 15 questions a minute, a few hundred a day (default)
 #   "gemini-3.8-flash"       smarter, but only a handful a minute and about 20 a day
@@ -37,16 +37,24 @@ max_rows = 200
 
 extra_instructions = """
 This application analyzes World Bank electricity access data
-from 2015 to 2023.
+from 2015 to the latest available reporting year.
+
+The primary focus is Sub-Saharan Africa, but global data
+is retained for regional comparisons.
+
+The data pipeline runs weekly. The World Bank generally
+publishes electricity access observations annually.
 
 Use the four electricity tables described in the data dictionary.
 
 SQL RULES
 
-1. Use electricity_access for comparisons between specific years.
-2. Use electricity_change for earliest-to-latest comparisons.
+1. Use electricity_access for comparisons between specific years
+   and comparisons between 2015 and the latest available year.
+2. Use electricity_change for earliest-to-latest comparisons
+   over each country's available observations.
 3. Use electricity_by_region for regional annual averages.
-4. Use electricity_fastest_improving for overall country rankings.
+4. Use electricity_fastest_improving for overall global country rankings.
 
 When filtering regions, use case-insensitive partial matching
 with ILIKE instead of exact string matching.
@@ -55,30 +63,71 @@ For Sub-Saharan Africa, use:
 
 WHERE region ILIKE '%Saharan%'
 
-For questions comparing electricity access between 2015 and 2023,
-use conditional aggregation and require non-null observations
+LATEST AVAILABLE YEAR
+
+Always determine the latest available reporting year from
+actual non-null electricity access observations.
+
+For Sub-Saharan Africa, use:
+
+SELECT MAX(year) AS latest_year
+FROM course.main.electricity_access
+WHERE access_pct IS NOT NULL
+    AND region ILIKE '%Saharan%';
+
+For global questions, remove the regional filter.
+
+Do not assume that the latest reporting year is the current
+calendar year. Records with missing electricity access values
+do not represent available observations.
+
+Always include the actual reporting year or year range
+in answers involving electricity access data.
+
+For comparisons between 2015 and the latest available year,
+use a common reporting year and require non-null observations
 in both years.
 
 For example, when asked which five countries in Sub-Saharan
-Africa had the largest improvements between 2015 and 2023,
+Africa had the largest improvements since 2015,
 use this SQL pattern:
 
+WITH latest AS (
+    SELECT MAX(year) AS latest_year
+    FROM course.main.electricity_access
+    WHERE access_pct IS NOT NULL
+        AND region ILIKE '%Saharan%'
+)
 SELECT
     country,
+    latest_year,
     MAX(CASE WHEN year = 2015 THEN access_pct END) AS pct_2015,
-    MAX(CASE WHEN year = 2023 THEN access_pct END) AS pct_2023,
-    ROUND(pct_2023 - pct_2015, 1) AS change
+    MAX(CASE WHEN year = latest_year THEN access_pct END) AS pct_latest,
+    ROUND(
+        MAX(CASE WHEN year = latest_year THEN access_pct END) -
+        MAX(CASE WHEN year = 2015 THEN access_pct END), 1
+    ) AS change
 FROM course.main.electricity_access
+CROSS JOIN latest
 WHERE region ILIKE '%Saharan%'
-    AND year IN (2015, 2023)
+    AND year IN (2015, latest_year)
     AND access_pct IS NOT NULL
-GROUP BY country
+GROUP BY country, latest_year
 HAVING COUNT(DISTINCT year) = 2
-ORDER BY change DESC
+ORDER BY change DESC, country
 LIMIT 5;
 
 Adapt this SQL pattern to the requested region, years,
 and number of countries.
+
+If the user requests two specific years, use those years
+instead of automatically selecting the latest year.
+
+For regional comparisons, use electricity_by_region
+and compare regions using the same reporting year.
+
+Do not use the global top 20 ranking table to calculate
+rankings within a specific region.
 
 INTERPRETATION RULES
 
@@ -91,9 +140,13 @@ not population-weighted.
 Electricity access does not measure outages, reliability,
 electricity prices, or service quality.
 
+Weekly pipeline updates do not mean that the World Bank
+publishes new electricity access observations every week.
+
+If requested data is unavailable, clearly explain the
+limitation instead of guessing or treating missing values
+as zero.
+
 Do not invent information. Base all answers on the
 actual SQL results.
 """
-
-
-

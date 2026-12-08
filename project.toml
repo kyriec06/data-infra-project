@@ -1,3 +1,4 @@
+
 # =============================================================================
 #  project.toml · YOUR PROJECT SETTINGS
 #  This is the only file you edit. pipeline.py reads it and does the rest.
@@ -7,7 +8,7 @@
 #   - Lines starting with # are notes for people; the computer ignores them.
 #   - SQL that spans several lines goes between triple quotes: """ ... """
 #
-#  This project: Global electricity access from 2015 to 2023 (World Bank).
+#  This project: Global electricity access from 2015 to the latest available year (World Bank).
 #  To see any API's columns before filling this in, run:  python pipeline.py --preview
 # =============================================================================
 
@@ -24,8 +25,9 @@ type = "worldbank"              # World Bank API
 # The indicator to fetch: access to electricity (% of population)
 indicator = "EG.ELC.ACCS.ZS"
 
-# The years to keep (inclusive)
-years = "2015:2023"
+# Request data from 2015 through 2030.
+# The latest available year is determined from non-null observations.
+years = "2015:2030"
 
 # The engine adds region and income level and removes aggregate records.
 
@@ -58,13 +60,24 @@ sql  = "SELECT count(*) FROM raw WHERE value < 0 OR value > 100"
 
 [[checks]]
 name = "valid observation years"
-why  = "The analysis is limited to 2015 through 2023."
-sql  = "SELECT count(*) FROM raw WHERE year NOT BETWEEN 2015 AND 2023"
+why  = "Usable observations must be from 2015 onward and cannot be dated in the future."
+sql  = "SELECT count(*) FROM raw WHERE value IS NOT NULL AND (year < 2015 OR year > year(current_date))"
 
 [[checks]]
 name = "endpoint observations exist"
-why  = "Both endpoint years must have usable observations for comparisons."
-sql  = "SELECT CASE WHEN count(DISTINCT year) = 2 THEN 0 ELSE 1 END FROM raw WHERE year IN (2015, 2023) AND value IS NOT NULL"
+why  = "The baseline and the latest reporting year must have usable observations for comparisons."
+sql  = """
+SELECT CASE
+    WHEN count(*) FILTER (
+        WHERE year = 2015 AND value IS NOT NULL
+    ) > 0
+    AND max(year) FILTER (
+        WHERE value IS NOT NULL
+    ) > 2015
+    THEN 0 ELSE 1
+END
+FROM raw
+"""
 
 
 # -----------------------------------------------------------------------------
@@ -82,6 +95,7 @@ sql  = """
 SELECT country_code, country, region, income_level,
        CAST(year AS INTEGER) AS year, CAST(value AS DOUBLE) AS access_pct
 FROM raw
+WHERE year BETWEEN 2015 AND year(current_date)
 """
 
 # (b) Key metrics: change per country over its available observations
@@ -130,20 +144,31 @@ question = "Which countries had the largest improvements over their available ob
 sql = "SELECT * FROM electricity_fastest_improving ORDER BY change DESC, country LIMIT 5"
 
 [[report]]
-question = "How did average electricity access compare across regions in 2023?"
-sql = "SELECT region, avg_access_pct, countries FROM electricity_by_region WHERE year = 2023 ORDER BY avg_access_pct DESC"
+question = "How did average electricity access compare across regions in the latest available year?"
+sql = """
+SELECT region, year, avg_access_pct, countries
+FROM electricity_by_region
+WHERE year = (SELECT max(year) FROM electricity_by_region)
+ORDER BY avg_access_pct DESC
+"""
 
 [[report]]
-question = "Which regions had the largest improvement between 2015 and 2023?"
+question = "Which regions had the largest improvement between 2015 and the latest available year?"
 sql = """
+WITH latest AS (
+    SELECT max(year) AS latest_year
+    FROM electricity_by_region
+)
 SELECT region,
+       latest_year,
        max(CASE WHEN year = 2015 THEN avg_access_pct END) AS access_2015,
-       max(CASE WHEN year = 2023 THEN avg_access_pct END) AS access_2023,
-       round(max(CASE WHEN year = 2023 THEN avg_access_pct END) -
+       max(CASE WHEN year = latest_year THEN avg_access_pct END) AS access_latest,
+       round(max(CASE WHEN year = latest_year THEN avg_access_pct END) -
              max(CASE WHEN year = 2015 THEN avg_access_pct END), 1) AS change_pp
 FROM electricity_by_region
-WHERE year IN (2015, 2023)
-GROUP BY region
+CROSS JOIN latest
+WHERE year IN (2015, latest_year)
+GROUP BY region, latest_year
 HAVING count(DISTINCT year) = 2
 ORDER BY change_pp DESC
 """
