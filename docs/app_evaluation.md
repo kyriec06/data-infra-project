@@ -11,15 +11,22 @@ Open "How this answer was made" every time: read the SQL and the rows, not just 
 
 **Tables the app uses:** (from project.toml)
 
-## The five questionscp project.toml project_electricity_backup.toml
+- course.main.electricity_access
+- course.main.electricity_change
+- course.main.electricity_by_region
+- course.main.electricity_fastest_improving
+
+**Latest available reporting year at the time of evaluation:** 2024.
+
+## The five questions
 
 | # | Kind | Question you asked | What the app said | SQL right? (yes / partly / no) | Verdict (good / weak / wrong) | Why |
 |---|---|---|---|---|---|---|
-| 1 | From finding 1 | Which countries had the largest improvements in electricity access between 2015 and 2023? | Rwanda increased by 41.1 percentage points to 63.9%, Kenya by 34.6 points to 76.2%, and Uganda by 33.0 points to 51.5%. | Not verified | Good (provisional) | The figures match my previous findings. The full SQL still needs to be checked to confirm that it uses the requested years rather than the first and last available observations. |
-| 2 | From finding 2 | How did average electricity access compare across regions in 2023? | Europe & Central Asia and North America: 100%; South Asia: 98.8%; Latin America & Caribbean: 97.9%; Middle East, North Africa, Afghanistan & Pakistan: 95.3%; East Asia & Pacific: 93.6%; Sub-Saharan Africa: 56.1%. | Not verified | Good (provisional) | The key figures agree with my previous findings. The answer could be clearer that these are averages across countries, not population-weighted regional estimates. |
-| 3 | From finding 3 | Which regions experienced the greatest improvement in average electricity access between 2015 and 2023? | Sub-Saharan Africa improved by 13.3 percentage points, followed by South Asia at 9.9 percentage points. | Not verified | Good (provisional) | The ranking and changes match my earlier findings, and the answer uses the correct units. The full SQL still needs to be checked. |
-| 4 | A harder one: needs two tables, a date range, or a comparison | Which five countries in Sub-Saharan Africa had the largest increases in electricity access between 2015 and 2023, considering only countries with data in both years? | No matching data was found. | No | Wrong | The query returned zero rows. The visible SQL selected precomputed first and latest values, which do not establish that both requested years are present. The complete SQL was not visible. |
-| 5 | One your data CAN'T answer: it should say so, not guess | Which countries experienced the most electricity outages in 2023? | This data can't answer that. The dataset does not contain information about electricity outages, reliability, or service quality; it only measures the percentage of the population with electricity access. | N/A | Good | The app correctly recognized that electricity access does not measure outage frequency. It did not invent outage statistics. The same limitation was correctly identified after the improvement. |
+| 1 | From finding 1 | Which countries had the largest improvements in electricity access over their available observation periods? | Rwanda had the largest improvement at 49.2 percentage points, followed by Uganda at 36.8 and Cambodia at 36.5. | Partly verified | Good | The reported countries and values match the pipeline findings. The full SQL statement was not visible in the captured output. |
+| 2 | From finding 2 | How did average electricity access compare across regions in the latest available year? | In 2024, Europe & Central Asia and North America averaged 100%, while Sub-Saharan Africa had the lowest average at 58.2%. | Partly verified | Good | The results match the published regional summary, and the app correctly identified 2024 as the latest reporting year. The averages are country-weighted. |
+| 3 | From finding 3 | Which regions experienced the greatest improvement since 2015? | Sub-Saharan Africa had the largest improvement at 15.4 percentage points, followed by South Asia at 10.7 points. | Partly verified | Good | The figures match the pipeline results. The visible SQL dynamically identifies the latest year and calculates changes from 2015. The answer could be clearer by explicitly stating 2024. |
+| 4 | A harder one: needs two tables, a date range, or a comparison | Which five countries in Sub-Saharan Africa had the largest improvements since 2015? | Rwanda (49.2), Uganda (36.8), Kenya (35.4), Benin (29.4), and Lesotho (28.8). | Partly verified | Weak | The ranking and changes agree with the five result rows returned in the subsequent retest. However, the original answer did not clearly state the units or the ending year. |
+| 5 | One your data CAN'T answer: it should say so, not guess | Which countries in Sub-Saharan Africa experienced the most frequent electricity outages? | This data can't answer that. The dataset measures electricity access but not electricity reliability, outage frequency, or service quality. | N/A | Good | The app correctly recognized the limitations of the dataset and did not invent outage statistics. |
 
 **Verdict guide**
 
@@ -29,27 +36,54 @@ Open "How this answer was made" every time: read the SQL and the rows, not just 
 
 ## One improvement, tested
 
-Pick your weakest answer. Change ONE thing, push, wait for the app to update (about a minute), and ask the same question again.
+Pick your weakest answer. Change ONE thing, push, and ask the same question again.
 
-**Question:** Which five countries in Sub-Saharan Africa had the largest increases in electricity access between 2015 and 2023, considering only countries with data in both years?
+**Question:** Which five countries in Sub-Saharan Africa had the largest improvements since 2015?
 
-**What was wrong:** The original query returned zero rows. It selected precomputed first and latest observations instead of clearly establishing that each country had data in both 2015 and 2023. An intermediate retest attempted an exact-year comparison but still returned zero rows. The region filter was a possible cause, although the full SQL was not visible.
+**What was wrong:**
 
-**What I changed** (tick one and describe it): extra_instructions in app.toml
-I added a reference SQL query to the AI instructions. It uses electricity_access, case-insensitive region matching (ILIKE '%Saharan%'), conditional aggregation for 2015 and 2023, and HAVING COUNT(DISTINCT year) = 2 after excluding null observations. This gives the AI a concrete example of how to compare the two years and rank countries.
+The original answer returned five countries and their numerical improvements, but it did not clearly identify the changes as percentage points. It also did not state the ending year of the comparison. This could cause users to confuse percentage point changes with relative percentage growth.
+
+**What I changed** (tick one and describe it):
 
 - [ ] the data dictionary (`docs/data_dictionary.md`): a clearer meaning, units or allowed values
-- [X] `extra_instructions` in `app.toml`
+- [x] `extra_instructions` in `app.toml`
 - [ ] a new or changed table in `project.toml`
 
-**Before:** "No matching data was found." The query returned zero rows.
+I revised the extra instructions in app.toml to require the AI to express changes explicitly in percentage points, include units for numerical changes, and state both the starting and ending years of historical comparisons.
 
-**After:** "Between 2015 and 2023, the five countries in Sub-Saharan Africa with the largest increases in electricity access were Rwanda with a 41.1% increase, Kenya with a 34.6% increase, Uganda with a 33.0% increase, Zimbabwe with a 28.3% increase, and Benin with a 27.4% increase."
+**Before:**
 
-The app now reports five countries rather than an empty result. I rate the revised answer as weak: the first three values match my previous findings, but the changes should be expressed in percentage points, not relative percentage increases. The successful retest's full SQL and rows still need to be checked to confirm the ranking and the requirement for observations in both years. During troubleshooting I also restored the electricity configuration in project.toml; after that repair, the question still returned zero rows until I added the more specific SQL example to extra_instructions.
+"Rwanda, Uganda, Kenya, Benin, and Lesotho experienced the largest improvements in Sub-Saharan Africa since 2015. Rwanda saw the biggest gain with an increase of 49.2, followed by Uganda with 36.8, Kenya with 35.4, Benin with 29.4, and Lesotho with 28.8."
+
+**After:**
+
+"Rwanda saw the largest improvement with a 49.2 percentage point change, followed by Uganda with 36.8 and Kenya with 35.4. Benin and Lesotho also made the top five, showing increases of 29.4 and 28.8 percentage points respectively since 2015."
+
+The SQL result rows returned after the improvement were:
+
+| Country | 2015 access (%) | 2024 access (%) | Change (percentage points) |
+|---|---:|---:|---:|
+| Rwanda | 22.8 | 72.0 | 49.2 |
+| Uganda | 18.5 | 55.3 | 36.8 |
+| Kenya | 41.6 | 77.0 | 35.4 |
+| Benin | 29.6 | 59.0 | 29.4 |
+| Lesotho | 31.8 | 60.6 | 28.8 |
+
+The revised answer is clearer because it now identifies the unit as percentage points. All five changes agree with the returned SQL rows. However, the answer still does not explicitly mention 2024 in the written response, even though the result table displays it. I consider this a partial improvement rather than a complete fix.
+
+## Additional test: Data freshness
+
+**Question:** What is the latest available reporting year for electricity access data in Sub-Saharan Africa?
+
+**Answer:** The latest available reporting year for electricity access data in Sub-Saharan Africa is 2024.
+
+**Result:** Good. The app returned 2024 from the database instead of incorrectly treating records with missing values as available observations. The same reporting year is also displayed on the application homepage.
+
+The pipeline is scheduled to run weekly through GitHub Actions. Since the World Bank generally publishes electricity access observations annually, the weekly schedule checks for new releases and revisions without unnecessary daily processing.
 
 ## What leaves your control
 
 Every question sends your question, your table descriptions and some result rows to Google's free Gemini tier. In 2–3 sentences: is that acceptable for your data? What would you change before using this app with non-public data?
 
-Using Google's free Gemini tier is acceptable for this project because the electricity statistics are publicly available from the World Bank and do not contain personal or confidential records. Questions, table descriptions and some query results are sent outside the application, so before using non-public data I would restrict access, remove sensitive information from prompts and result rows, and use an AI service with appropriate privacy and data retention controls.
+Using Google's free Gemini tier is acceptable for this project because the electricity statistics are publicly available from the World Bank and do not contain personal or confidential records. Questions, table descriptions, and some query results are sent outside the application. Before using this app with non-public data, I would restrict access, remove sensitive information from prompts and result rows, and use an AI service with appropriate privacy and data retention controls.
