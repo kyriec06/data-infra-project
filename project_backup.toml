@@ -1,3 +1,4 @@
+
 # =============================================================================
 #  project.toml · YOUR PROJECT SETTINGS
 #  This is the only file you edit. pipeline.py reads it and does the rest.
@@ -7,36 +8,28 @@
 #   - Lines starting with # are notes for people; the computer ignores them.
 #   - SQL that spans several lines goes between triple quotes: """ ... """
 #
-#  This example: NYC 311 heat and hot water complaints from the last 7 days.
+#  This project: Global electricity access from 2015 to the latest available year (World Bank).
 #  To see any API's columns before filling this in, run:  python pipeline.py --preview
 # =============================================================================
 
 [project]
-name = "heat_complaints"        # a short name: lowercase, no spaces
+name = "electricity_access"     # a short name: lowercase, no spaces
 
 
 # -----------------------------------------------------------------------------
 # 1. SOURCE: where the data comes from
 # -----------------------------------------------------------------------------
 [source]
-type = "socrata"                # "socrata" for NYC Open Data and most city portals,
-                                # "worldbank" for the World Bank (see examples/)
+type = "worldbank"              # World Bank API
 
-# The API address: on the dataset's page, click Export (or API) and copy the
-# "API Endpoint" ending in .json
-url = "https://data.cityofnewyork.us/resource/erm2-nwe9.json"
+# The indicator to fetch: access to electricity (% of population)
+indicator = "EG.ELC.ACCS.ZS"
 
-# The columns to keep (use the names that --preview shows you)
-columns = ["unique_key", "created_date", "complaint_type", "borough", "incident_zip"]
+# Request data from 2015 through 2030.
+# The latest available year is determined from non-null observations.
+years = "2015:2030"
 
-# Optional: only some rows. Leave as "" to take everything.
-filter = "complaint_type = 'HEAT/HOT WATER'"
-
-# Optional: only recent rows. Remove these two lines to take all dates.
-date_column = "created_date"
-days_back = 7
-
-max_rows = 20000                # a safety limit on how many rows to fetch
+# The engine adds region and income level and removes aggregate records.
 
 
 # -----------------------------------------------------------------------------
@@ -46,32 +39,45 @@ max_rows = 20000                # a safety limit on how many rows to fetch
 #    If any check fails, the run stops and nothing is published.
 # -----------------------------------------------------------------------------
 [[checks]]
-name = "enough rows arrived"
-why  = "a near-empty download means something went wrong at the source"
+name = "enough observations"
+why  = "A very small extraction indicates incomplete source data."
 sql  = "SELECT CASE WHEN count(*) >= 100 THEN 0 ELSE 1 END FROM raw"
 
 [[checks]]
-name = "unique_key is never missing or repeated"
-why  = "each complaint must be counted exactly once"
-sql  = "SELECT count(*) - count(DISTINCT unique_key) FROM raw"
+name = "country and year are present"
+why  = "Each observation needs a country and year."
+sql  = "SELECT count(*) FROM raw WHERE country_code IS NULL OR trim(country_code) = '' OR country IS NULL OR year IS NULL"
 
 [[checks]]
-name = "borough is one of the five (or UNSPECIFIED)"
-why  = "a misspelled borough would split one borough's totals in two"
+name = "unique country-year"
+why  = "Duplicate observations would distort averages."
+sql  = "SELECT count(*) FROM (SELECT country_code, year FROM raw GROUP BY country_code, year HAVING count(*) > 1)"
+
+[[checks]]
+name = "valid access percentages"
+why  = "Non-null access percentages must be between zero and one hundred."
+sql  = "SELECT count(*) FROM raw WHERE value < 0 OR value > 100"
+
+[[checks]]
+name = "valid observation years"
+why  = "Usable observations must be from 2015 onward and cannot be dated in the future."
+sql  = "SELECT count(*) FROM raw WHERE value IS NOT NULL AND (year < 2015 OR year > year(current_date))"
+
+[[checks]]
+name = "endpoint observations exist"
+why  = "The baseline and the latest reporting year must have usable observations for comparisons."
 sql  = """
-SELECT count(*) FROM raw
-WHERE borough NOT IN ('BRONX', 'BROOKLYN', 'MANHATTAN', 'QUEENS', 'STATEN ISLAND', 'UNSPECIFIED')
+SELECT CASE
+    WHEN count(*) FILTER (
+        WHERE year = 2015 AND value IS NOT NULL
+    ) > 0
+    AND max(year) FILTER (
+        WHERE value IS NOT NULL
+    ) > 2015
+    THEN 0 ELSE 1
+END
+FROM raw
 """
-
-[[checks]]
-name = "no complaints dated in the future"
-why  = "a future date means a data entry error"
-sql  = "SELECT count(*) FROM raw WHERE created_date > now()::TIMESTAMP + INTERVAL 1 DAY"
-
-[[checks]]
-name = "fresh: newest complaint is under 3 days old"
-why  = "if the city stops updating, we should notice, not publish stale data"
-sql  = "SELECT CASE WHEN max(created_date) >= now()::TIMESTAMP - INTERVAL 3 DAY THEN 0 ELSE 1 END FROM raw"
 
 
 # -----------------------------------------------------------------------------
@@ -82,47 +88,48 @@ sql  = "SELECT CASE WHEN max(created_date) >= now()::TIMESTAMP - INTERVAL 3 DAY 
 #    Next week's AI app answers questions from these tables.
 # -----------------------------------------------------------------------------
 
-# (a) The clean table: one row per complaint
+# (a) The clean table: one row per country per year
 [[tables]]
-name = "heat_complaints"
+name = "electricity_access"
 sql  = """
-SELECT unique_key, created_date, created_date::DATE AS created_day, borough, incident_zip
+SELECT country_code, country, region, income_level,
+       CAST(year AS INTEGER) AS year, CAST(value AS DOUBLE) AS access_pct
 FROM raw
-WHERE borough <> 'UNSPECIFIED'      -- can't be placed in a borough: dropped on purpose
+WHERE year BETWEEN 2015 AND year(current_date)
 """
 
-# (b) A trend: complaints per borough per day
+# (b) Key metrics: change per country over its available observations
 [[tables]]
-name = "heat_by_borough_day"
+name = "electricity_change"
 sql  = """
-SELECT borough, created_day, count(*) AS complaints
-FROM heat_complaints
-GROUP BY borough, created_day
+SELECT country, region,
+       arg_min(access_pct, year) AS pct_first,
+       arg_max(access_pct, year) AS pct_latest,
+       round(arg_max(access_pct, year) - arg_min(access_pct, year), 1) AS change
+FROM electricity_access
+WHERE access_pct IS NOT NULL
+GROUP BY country, region
+HAVING count(DISTINCT year) >= 2
 """
 
-# (c) Key metrics: one row per borough
+# (c) A trend: average electricity access per region per year
 [[tables]]
-name = "heat_borough_summary"
+name = "electricity_by_region"
 sql  = """
-SELECT borough,
-       count(*)                                             AS total_complaints,
-       round(count(*) / count(DISTINCT created_day), 1)     AS avg_per_day,
-       round(100.0 * count(*) / sum(count(*)) OVER (), 1)   AS pct_of_city,
-       count(DISTINCT incident_zip)                         AS zip_codes_affected
-FROM heat_complaints
-GROUP BY borough
-ORDER BY total_complaints DESC
+SELECT region, year, round(avg(access_pct), 1) AS avg_access_pct,
+       count(DISTINCT country_code) AS countries
+FROM electricity_access
+WHERE access_pct IS NOT NULL
+GROUP BY region, year
 """
 
-# (d) A ranking: the 20 ZIP codes with the most complaints
+# (d) A ranking: the 20 countries with the largest improvements
 [[tables]]
-name = "heat_top_zips"
+name = "electricity_fastest_improving"
 sql  = """
-SELECT incident_zip, borough, count(*) AS complaints
-FROM heat_complaints
-WHERE incident_zip IS NOT NULL
-GROUP BY incident_zip, borough
-ORDER BY complaints DESC
+SELECT country, region, pct_first, pct_latest, change
+FROM electricity_change
+ORDER BY change DESC, country
 LIMIT 20
 """
 
@@ -133,23 +140,35 @@ LIMIT 20
 #    tables above. The answers print in the run log. Try your findings here!
 # -----------------------------------------------------------------------------
 [[report]]
-question = "Which borough has the most heat complaints?"
+question = "Which countries had the largest improvements over their available observations?"
+sql = "SELECT * FROM electricity_fastest_improving ORDER BY change DESC, country LIMIT 5"
+
+[[report]]
+question = "How did average electricity access compare across regions in the latest available year?"
 sql = """
-SELECT borough, total_complaints, avg_per_day, pct_of_city
-FROM heat_borough_summary
-ORDER BY total_complaints DESC
+SELECT region, year, avg_access_pct, countries
+FROM electricity_by_region
+WHERE year = (SELECT max(year) FROM electricity_by_region)
+ORDER BY avg_access_pct DESC
 """
 
 [[report]]
-question = "Which five ZIP codes are hardest hit?"
-sql = "SELECT incident_zip, borough, complaints FROM heat_top_zips ORDER BY complaints DESC LIMIT 5"
-
-[[report]]
-question = "How many complaints came in each day, citywide?"
+question = "Which regions had the largest improvement between 2015 and the latest available year?"
 sql = """
-SELECT created_day, sum(complaints)::INT AS complaints
-FROM heat_by_borough_day
-GROUP BY created_day
-ORDER BY created_day
+WITH latest AS (
+    SELECT max(year) AS latest_year
+    FROM electricity_by_region
+)
+SELECT region,
+       latest_year,
+       max(CASE WHEN year = 2015 THEN avg_access_pct END) AS access_2015,
+       max(CASE WHEN year = latest_year THEN avg_access_pct END) AS access_latest,
+       round(max(CASE WHEN year = latest_year THEN avg_access_pct END) -
+             max(CASE WHEN year = 2015 THEN avg_access_pct END), 1) AS change_pp
+FROM electricity_by_region
+CROSS JOIN latest
+WHERE year IN (2015, latest_year)
+GROUP BY region, latest_year
+HAVING count(DISTINCT year) = 2
+ORDER BY change_pp DESC
 """
-
